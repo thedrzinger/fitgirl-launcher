@@ -11,10 +11,27 @@ public static class TitleCleaner
     /// <summary>The tag that marks a folder as a FitGirl repack (also used as the scan filter).</summary>
     public const string RepackTag = "[FitGirl Repack]";
 
-    // [FitGirl Repack], tolerant of _ . - and spaces between the words, case-insensitive
+    // [FitGirl Repack], tolerant of _ . - and spaces between the words, case-insensitive.
+    // Also matches variant tags like [FitGirl Switch Repack] / [FitGirl HV Repack]; the
+    // words between "FitGirl" and "Repack" are captured as the variant.
     private static readonly Regex FitGirlTag = new(
-        @"\[\s*Fit[\s._-]*Girl[\s._-]*Repack[\s._-]*\]",
+        @"\[\s*Fit[\s._-]*Girl(?<variant>[^\]\[]*?)Repack[\s._-]*\]",
         RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    /// <summary>True when the folder name carries a FitGirl repack tag (any variant).</summary>
+    public static bool IsRepackFolder(string folderName) => FitGirlTag.IsMatch(folderName);
+
+    /// <summary>The variant words inside the tag: "" for a plain [FitGirl Repack],
+    /// "Switch" for [FitGirl Switch Repack], "HV" for [FitGirl HV Repack].
+    /// Null when the folder isn't a repack.</summary>
+    public static string? GetVariant(string folderName)
+    {
+        var m = FitGirlTag.Match(folderName);
+        if (!m.Success)
+            return null;
+        var words = m.Groups["variant"].Value.Replace('_', ' ').Replace('.', ' ').Replace('-', ' ');
+        return string.Join(' ', words.Split(' ', StringSplitOptions.RemoveEmptyEntries));
+    }
 
     // Dotted versions: 2.1, v1.8.3, 1.20 — but NOT bare years/numbers like "2077" or "GTA 5"
     private static readonly Regex DottedVersion = new(

@@ -20,6 +20,7 @@ public class MainViewModel : ObservableObject
     public MainViewModel()
     {
         _settings = SettingsStore.Load();
+        _settings.VersionChoices ??= new(); // "null" in a hand-edited settings.json
         Settings = new SettingsViewModel(_settings);
         Settings.Saved += OnSettingsSaved;
         _artService.ErrorReported += message => StatusText = message;
@@ -38,14 +39,18 @@ public class MainViewModel : ObservableObject
             : "az";
         ApplySort();
 
-        // Top nav. Add future pages here (e.g. new NavItem("about", "About", "?")).
-        NavItems.Add(new NavItem("settings", "Settings", "⚙"));
 
         RefreshCommand = new RelayCommand(_ => _ = RefreshAsync());
         OpenSettingsCommand = new RelayCommand(_ => IsSettingsOpen = true);
+        ShowLibraryCommand = new RelayCommand(_ =>
+        {
+            IsSettingsOpen = false;
+            SelectedGameDetail = null;
+        });
         OpenGameCommand = new RelayCommand(p => OpenGame((GameEntry)p!));
         OpenFolderCommand = new RelayCommand(p => OpenFolder((GameEntry)p!));
         FixSteamMatchCommand = new RelayCommand(p => FixSteamMatch((GameEntry)p!));
+        SurpriseCommand = new RelayCommand(_ => OpenRandomGame());
 
         // Startup update check: notify-only, never downloads. If a newer version
         // exists, the dot in the nav bar lights up and the user installs it from
@@ -60,14 +65,46 @@ public class MainViewModel : ObservableObject
 
     public ObservableCollection<GameEntry> Games { get; } = new();
     public ICollectionView GamesView { get; }
-    public ObservableCollection<NavItem> NavItems { get; } = new();
     public SettingsViewModel Settings { get; }
 
     public RelayCommand RefreshCommand { get; }
     public RelayCommand OpenSettingsCommand { get; }
+    public RelayCommand ShowLibraryCommand { get; }
+
+    /// <summary>App version for the sidebar footer.</summary>
+    public string VersionText => $"Version {Settings.CurrentVersion}";
     public RelayCommand OpenGameCommand { get; }
     public RelayCommand OpenFolderCommand { get; }
     public RelayCommand FixSteamMatchCommand { get; }
+    public RelayCommand SurpriseCommand { get; }
+
+    /// <summary>"Surprise me": opens a random game from the tiles currently shown
+    /// (respects the search box).</summary>
+    private void OpenRandomGame()
+    {
+        var visible = GamesView.Cast<GameEntry>().ToList();
+        if (visible.Count == 0)
+            return;
+        OpenGame(visible[Random.Shared.Next(visible.Count)]);
+    }
+
+    /// <summary>Esc / mouse back button. Leaves the detail page, else clears the
+    /// search. Settings is left alone so unsaved edits aren't thrown away.
+    /// Returns true when it did something.</summary>
+    public bool GoBack()
+    {
+        if (SelectedGameDetail is not null)
+        {
+            SelectedGameDetail = null;
+            return true;
+        }
+        if (IsLibraryVisible && SearchText.Length > 0)
+        {
+            SearchText = "";
+            return true;
+        }
+        return false;
+    }
 
     private bool _hasUpdateAvailable;
     /// <summary>True when the startup check found a newer version (not yet downloaded)
@@ -96,7 +133,6 @@ public class MainViewModel : ObservableObject
             {
                 if (value)
                     SelectedGameDetail = null; // settings and the detail page don't stack
-                SyncNavSelection();
                 OnPropertyChanged(nameof(IsLibraryVisible));
             }
         }
@@ -111,8 +147,6 @@ public class MainViewModel : ObservableObject
         {
             if (SetProperty(ref _selectedGameDetail, value))
             {
-                foreach (var nav in NavItems)
-                    nav.IsSelected = false;
                 OnPropertyChanged(nameof(IsDetailVisible));
                 OnPropertyChanged(nameof(IsLibraryVisible));
             }
@@ -126,7 +160,7 @@ public class MainViewModel : ObservableObject
     {
         IsSettingsOpen = false;
         SelectedGameDetail = new GameDetailViewModel(
-            game, _steamDetails, _steamService, LaunchGame, () => SelectedGameDetail = null);
+            game, _steamDetails, _steamService, LaunchGame, () => SelectedGameDetail = null, OnVersionChosen);
     }
 
     private LibraryStatus _status = LibraryStatus.NotSet;
@@ -205,11 +239,6 @@ public class MainViewModel : ObservableObject
                || game.CleanTitle.Contains(SearchText, StringComparison.OrdinalIgnoreCase);
     }
 
-    /// <summary>Called from the nav bar when a nav button is toggled.</summary>
-    public void SelectNav(NavItem item)
-    {
-        IsSettingsOpen = item.Id == "settings" && item.IsSelected;
-    }
 
     public async Task RefreshAsync()
     {
@@ -233,7 +262,7 @@ public class MainViewModel : ObservableObject
                 return;
             }
 
-            var scanned = new List<GameEntry>();
+            var libraries = new List<ScannedLibrary>();
             var errors = new List<string>();
 
             for (var i = 0; i < paths.Count; i++)
@@ -251,13 +280,14 @@ public class MainViewModel : ObservableObject
                     path.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
                 if (string.IsNullOrEmpty(folderName))
                     folderName = path;
-                foreach (var game in result.Games)
-                {
-                    game.LibraryFolderName = folderName;
-                    game.LibraryFolderIndex = i;
-                }
-                scanned.AddRange(result.Games);
+                libraries.Add(new ScannedLibrary(folderName, i, result.Folders));
             }
+
+            // Same title in several folders (variant tags, or a copy in more than one
+            // library folder) → one tile with several versions.
+            var scanned = LibraryGrouper.Group(libraries);
+            foreach (var game in scanned)
+                RestoreVersionChoice(game);
 
             Games.Clear();
 
@@ -281,16 +311,13 @@ public class MainViewModel : ObservableObject
             {
                 // Restore persisted Steam details so re-scans don't lose them
                 // (and the detail page can open without a network round-trip).
-                var steam = _steamDetails.Get(game.FolderName);
+                // Keyed by the default version's folder; fall back to any other version's
+                // folder (e.g. the plain repack was deleted and only the HV one is left).
+                var steam = game.Versions
+                    .Select(v => _steamDetails.Get(v.FolderName))
+                    .FirstOrDefault(r => r is not null);
                 if (steam is not null)
-                {
-                    game.SteamAppId = steam.SteamAppId;
-                    game.StoreName = steam.StoreName;
-                    game.Description = steam.Description;
-                    game.ScreenshotUrls = new List<string>(steam.ScreenshotUrls);
-                    game.SteamLookupStatus = steam.SteamLookupStatus;
-                    game.LastFetchedUtc = steam.LastFetchedUtc;
-                }
+                    SteamDetailStore.Restore(game, steam);
                 Games.Add(game);
             }
 
@@ -313,6 +340,31 @@ public class MainViewModel : ObservableObject
             IsScanning = false;
             OnPropertyChanged(nameof(GameCountText));
         }
+    }
+
+    // ---- versions ----
+
+    /// <summary>Key for a game's remembered version choice: its normalized title.</summary>
+    private static string VersionKey(GameEntry game) => TitleMatcher.Normalize(game.CleanTitle);
+
+    private void RestoreVersionChoice(GameEntry game)
+    {
+        if (!game.HasMultipleVersions ||
+            !_settings.VersionChoices.TryGetValue(VersionKey(game), out var folderName))
+            return;
+        var chosen = game.Versions.FirstOrDefault(v =>
+            string.Equals(v.FolderName, folderName, StringComparison.OrdinalIgnoreCase));
+        if (chosen is not null)
+            game.SelectedVersion = chosen;
+    }
+
+    /// <summary>Called by the game page when a different version is picked: remember it
+    /// and re-place the tile (it may now belong to another library section).</summary>
+    private void OnVersionChosen(GameEntry game)
+    {
+        _settings.VersionChoices[VersionKey(game)] = game.SelectedVersion.FolderName;
+        SettingsStore.Save(_settings);
+        GamesView.Refresh();
     }
 
     // ---- launching ----
@@ -351,11 +403,5 @@ public class MainViewModel : ObservableObject
     {
         IsSettingsOpen = false;
         _ = RefreshAsync();
-    }
-
-    private void SyncNavSelection()
-    {
-        foreach (var nav in NavItems)
-            nav.IsSelected = _isSettingsOpen && nav.Id == "settings";
     }
 }

@@ -57,6 +57,9 @@ public class ArtService
             if (File.Exists(cachedPath))
             {
                 ApplyArt(key, cachedPath, game);
+                var legacy = LegacySteamBanner.Match(cachedFile);
+                if (legacy.Success && int.TryParse(legacy.Groups[1].Value, out var appId))
+                    QueueBannerUpgrade(key, appId, cachedFile, game);
                 return;
             }
         }
@@ -94,10 +97,31 @@ public class ArtService
         }
 
         _pending.Enqueue(game);
-        _worker ??= Task.Run(WorkerLoop);
+        // Restart the worker if it ran dry earlier (it used to stay "started" forever,
+        // so games added by a later Refresh never got art until the app restarted).
+        lock (_workerLock)
+            _worker ??= Task.Run(WorkerLoop);
     }
 
+    private readonly object _workerLock = new();
+
     private async Task WorkerLoop()
+    {
+        while (true)
+        {
+            await DrainPendingAsync();
+            lock (_workerLock)
+            {
+                if (_pending.IsEmpty)
+                {
+                    _worker = null;
+                    return;
+                }
+            }
+        }
+    }
+
+    private async Task DrainPendingAsync()
     {
         while (_pending.TryDequeue(out var game))
         {
@@ -174,25 +198,34 @@ public class ArtService
         }
 
         var fileName = $"sgdb-{match.Id}{ExtensionFor(url)}";
-        await CacheAndApplyAsync(key, fileName, url, game);
+        if (!await CacheAndApplyAsync(key, fileName, url, game))
+            throw new HttpRequestException($"Couldn't download {url}"); // transient: retry on next refresh
     }
 
     /// <summary>Downloads an art image (skipping the download when it's already cached),
-    /// records it in the index, and applies it to the game.</summary>
-    private async Task CacheAndApplyAsync(string key, string fileName, string url, GameEntry game)
+    /// records it in the index, and applies it to the game. Returns false when the server
+    /// answers with an error status (e.g. 404 — no such image); network failures throw.</summary>
+    private async Task<bool> CacheAndApplyAsync(string key, string fileName, string url, GameEntry game)
     {
         var filePath = Path.Combine(SettingsStore.ArtCacheDir, fileName);
         if (!File.Exists(filePath))
         {
             Directory.CreateDirectory(SettingsStore.ArtCacheDir);
-            using var stream = await DownloadHttp.GetStreamAsync(url);
-            await using var file = File.Create(filePath);
-            await stream.CopyToAsync(file);
+            using var response = await DownloadHttp.GetAsync(url, HttpCompletionOption.ResponseHeadersRead);
+            if (!response.IsSuccessStatusCode)
+                return false;
+            // Write to a temp file first so a dropped connection never leaves a
+            // half-written image that later looks "cached".
+            var tempPath = filePath + ".part";
+            await using (var file = File.Create(tempPath))
+                await response.Content.CopyToAsync(file);
+            File.Move(tempPath, filePath, overwrite: true);
         }
 
         _index[key] = fileName;
         SaveIndex();
         ApplyArt(key, filePath, game);
+        return true;
     }
 
     /// <summary>Steam store-art fallback for when SteamGridDB has nothing. Resolves the
@@ -202,30 +235,114 @@ public class ArtService
     /// stays unresolved and a later refresh retries.</summary>
     private async Task<bool> TrySteamFallbackAsync(string key, GameEntry game)
     {
-        var steamUrl = await TrySteamCoverAsync(game);
-        if (string.IsNullOrEmpty(steamUrl))
-            return false;
-
-        var fileName = $"steam-{StableSteamId(steamUrl)}{ExtensionFor(steamUrl)}";
-        await CacheAndApplyAsync(key, fileName, steamUrl, game);
-        return true;
-    }
-
-    /// <summary>The game's Steam store cover (capsule v5, else header banner) for a cleaned
-    /// title. Null/empty when the game has no Steam listing or the listing exposes no store
-    /// art. Runs its own storesearch + appdetails through the shared throttle.</summary>
-    private async Task<string?> TrySteamCoverAsync(GameEntry game)
-    {
         var steam = new SteamStoreClient();
 
         await ThrottleAsync();
         var hit = await steam.ResolveAppIdAsync(game.CleanTitle);
         if (hit is null)
-            return null; // genuinely not on Steam — no store art
+            return false; // genuinely not on Steam — no store art
+
+        // Prefer Steam's tall library cover (600x900, the same shape as the tiles);
+        // the store banner is wide and gets badly cropped on a portrait tile.
+        if (await TryTallSteamCoverAsync(key, hit.AppId, game))
+            return true;
 
         await ThrottleAsync();
         var details = await steam.GetAppDetailsAsync(hit.AppId);
-        return details?.CoverImageUrl; // "" when delisted / no store art
+        var bannerUrl = details?.CoverImageUrl;
+        if (string.IsNullOrEmpty(bannerUrl))
+            return false; // delisted / no store art
+
+        var fileName = $"steam-{StableSteamId(bannerUrl)}-banner{ExtensionFor(bannerUrl)}";
+        if (!await CacheAndApplyAsync(key, fileName, bannerUrl, game))
+            throw new HttpRequestException($"Couldn't download {bannerUrl}");
+        return true;
+    }
+
+    /// <summary>Steam CDN portrait covers, best first. Not every game has one (404).</summary>
+    private static IEnumerable<string> TallSteamCoverUrls(int appId)
+    {
+        yield return $"https://cdn.cloudflare.steamstatic.com/steam/apps/{appId}/library_600x900_2x.jpg";
+        yield return $"https://cdn.cloudflare.steamstatic.com/steam/apps/{appId}/library_600x900.jpg";
+    }
+
+    private async Task<bool> TryTallSteamCoverAsync(string key, int appId, GameEntry game)
+    {
+        foreach (var url in TallSteamCoverUrls(appId))
+        {
+            if (await CacheAndApplyAsync(key, $"steam-{appId}-tall.jpg", url, game))
+                return true;
+        }
+        return false;
+    }
+
+    // Cache files named "steam-{appid}.jpg" are wide banners saved before tall covers
+    // were tried. "-tall" / "-banner" suffixes mean the newer logic already ran.
+    private static readonly System.Text.RegularExpressions.Regex LegacySteamBanner =
+        new(@"^steam-(\d+)\.(?:jpg|jpeg|png)$", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
+    private readonly ConcurrentQueue<(string Key, int AppId, string OldFile, GameEntry Game)> _upgrades = new();
+    private readonly object _upgradeLock = new();
+    private Task? _upgradeWorker;
+
+    /// <summary>Swaps an old cached Steam banner for the tall cover when Steam has one.
+    /// Only hits the CDN (no API, no key needed), one game at a time. If there's no tall
+    /// cover, the file is renamed with "-banner" so it isn't checked again.</summary>
+    private void QueueBannerUpgrade(string key, int appId, string oldFile, GameEntry game)
+    {
+        _upgrades.Enqueue((key, appId, oldFile, game));
+        lock (_upgradeLock)
+            _upgradeWorker ??= Task.Run(UpgradeLoop);
+    }
+
+    private async Task UpgradeLoop()
+    {
+        while (true)
+        {
+            while (_upgrades.TryDequeue(out var job))
+            {
+                try
+                {
+                    if (!await TryTallSteamCoverAsync(job.Key, job.AppId, job.Game))
+                    {
+                        var oldPath = Path.Combine(SettingsStore.ArtCacheDir, job.OldFile);
+                        var newFile = $"steam-{job.AppId}-banner{Path.GetExtension(job.OldFile)}";
+                        File.Move(oldPath, Path.Combine(SettingsStore.ArtCacheDir, newFile), overwrite: true);
+                        _index[job.Key] = newFile;
+                        SaveIndex();
+                    }
+                    else
+                    {
+                        TryDelete(Path.Combine(SettingsStore.ArtCacheDir, job.OldFile));
+                    }
+                }
+                catch
+                {
+                    // Offline or file locked — keep the banner; try again next launch.
+                }
+            }
+            lock (_upgradeLock)
+            {
+                if (_upgrades.IsEmpty)
+                {
+                    _upgradeWorker = null;
+                    return;
+                }
+            }
+        }
+    }
+
+    private static void TryDelete(string path)
+    {
+        try
+        {
+            if (File.Exists(path))
+                File.Delete(path);
+        }
+        catch
+        {
+            // non-fatal
+        }
     }
 
     /// <summary>Stable, unique cache-filename stem for a Steam store image — the App ID

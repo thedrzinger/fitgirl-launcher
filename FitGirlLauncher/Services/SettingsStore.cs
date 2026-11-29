@@ -19,6 +19,10 @@ public class AppSettings
     /// MainViewModel.ApplySort for how it's applied.</summary>
     public string SortMode { get; set; } = "az";
 
+    /// <summary>For games found in several folders: which folder to install, keyed by
+    /// normalized title. Written from the version picker on the game page.</summary>
+    public Dictionary<string, string> VersionChoices { get; set; } = new();
+
     /// <summary>
     /// GitHub repo hosting the Velopack releases. Edit this in settings.json to
     /// point the app at another repo (e.g. a test channel) without a rebuild.

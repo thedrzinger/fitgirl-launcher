@@ -29,9 +29,10 @@ public class SteamMatchWindow : Window
         _steamStore = steamStore;
 
         Title = $"Fix Steam match — {game.CleanTitle}";
-        Width = 540;
-        Height = 500;
+        Width = 580;
+        Height = 540;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
+        WindowTheme.ApplyDark(this);
 
         _searchBox = new TextBox
         {
@@ -57,22 +58,22 @@ public class SteamMatchWindow : Window
             Text = "Searching…",
             Margin = new Thickness(0, 10, 0, 0),
             TextWrapping = TextWrapping.Wrap,
-            Foreground = Brushes.Gray
+            Foreground = Application.Current.TryFindResource("SubTextBrush") as Brush ?? Brushes.Gray
         };
 
-        var root = new StackPanel { Margin = new Thickness(16) };
+        var root = new StackPanel { Margin = new Thickness(24, 20, 24, 20) };
         root.Children.Add(new TextBlock
         {
-            Text = "Steam search",
-            FontSize = 14,
-            FontWeight = FontWeights.SemiBold
+            Text = "Find the right Steam listing",
+            FontSize = 18,
+            FontWeight = FontWeights.Bold
         });
         root.Children.Add(searchRow);
         root.Children.Add(_statusText);
         root.Children.Add(new ScrollViewer
         {
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-            MaxHeight = 300,
+            MaxHeight = 360,
             Content = _resultsPanel
         });
         Content = root;
@@ -149,7 +150,7 @@ public class SteamMatchWindow : Window
                 // NotOnSteam-with-hit result — and let the user pick again.
                 _steamStore.ApplyTo(_game, new SteamDetailResult(
                     SteamLookupStatus.NotOnSteam, hit.AppId, hit.Name, null,
-                    Array.Empty<string>(), Array.Empty<string>(), null));
+                    Array.Empty<string>(), Array.Empty<string>(), null, Manual: true));
                 _statusText.Text = $"Steam has no store page for App ID {hit.AppId} — the ID was saved anyway. You can pick another.";
                 SetButtonsEnabled(true);
                 return;
@@ -162,7 +163,9 @@ public class SteamMatchWindow : Window
                 details.ShortDescription,
                 details.ScreenshotUrls,
                 details.ScreenshotThumbUrls,
-                null));
+                null,
+                details.Extras,
+                Manual: true));
             Close();
         }
         catch (Exception ex)

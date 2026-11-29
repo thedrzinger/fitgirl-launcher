@@ -18,6 +18,10 @@ public static class UiDialogs
     public static void Warn(string message, string title = "FitGirl Launcher")
         => MessageBox.Show(message, title, MessageBoxButton.OK, MessageBoxImage.Warning);
 
+    public static bool Confirm(string message, string title = "FitGirl Launcher")
+        => MessageBox.Show(message, title, MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No)
+           == MessageBoxResult.Yes;
+
     public static void Error(string message, string title = "FitGirl Launcher")
         => MessageBox.Show(message, title, MessageBoxButton.OK, MessageBoxImage.Error);
 }

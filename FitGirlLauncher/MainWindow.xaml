@@ -3,84 +3,146 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:views="clr-namespace:FitGirlLauncher.Views"
         xmlns:conv="clr-namespace:FitGirlLauncher.Converters"
-        Title="FitGirl Launcher" Height="720" Width="1120"
-        MinHeight="560" MinWidth="860"
+        Title="FitGirl Launcher" Height="780" Width="1280"
+        MinHeight="600" MinWidth="940"
         WindowStartupLocation="CenterScreen"
-        Background="{StaticResource BgBrush}">
+        Background="{StaticResource BgBrush}"
+        Foreground="{StaticResource TextBrush}"
+        FontFamily="Segoe UI" FontSize="13"
+        TextOptions.TextFormattingMode="Ideal"
+        UseLayoutRounding="True"
+        PreviewKeyDown="Window_PreviewKeyDown"
+        PreviewMouseDown="Window_PreviewMouseDown"
+        StateChanged="Window_StateChanged">
+
+    <!-- We draw our own dark title bar. GlassFrameThickness 0,0,0,1 keeps the native
+         window shadow and Aero Snap; CaptionHeight is the draggable strip at the top. -->
+    <WindowChrome.WindowChrome>
+        <WindowChrome CaptionHeight="36" ResizeBorderThickness="6"
+                      GlassFrameThickness="0,0,0,1" CornerRadius="0"
+                      UseAeroCaptionButtons="False"/>
+    </WindowChrome.WindowChrome>
+
     <Window.Resources>
         <BooleanToVisibilityConverter x:Key="BoolToVis"/>
-        <conv:InverseBoolToVisibilityConverter x:Key="InvBoolToVis"/>
-        <conv:NotNullToVisibilityConverter x:Key="NotNullToVis"/>
+        <conv:InverseBoolConverter x:Key="InvBool"/>
     </Window.Resources>
-    <Grid>
-        <Grid.RowDefinitions>
-            <RowDefinition Height="Auto"/>
-            <RowDefinition Height="*"/>
-            <RowDefinition Height="Auto"/>
-        </Grid.RowDefinitions>
 
-        <!-- Top navigation bar -->
-        <Border Grid.Row="0" Background="{StaticResource PanelBrush}"
-                BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,0,0,1">
-            <DockPanel Margin="16,10">
-                <StackPanel DockPanel.Dock="Left" Orientation="Horizontal">
-                    <Border Background="{StaticResource AccentBrush}" CornerRadius="8"
-                            Width="34" Height="34">
-                        <TextBlock Text="FG" FontWeight="Bold" Foreground="White" FontSize="14"
-                                   HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                    </Border>
-                    <TextBlock Text="FitGirl Launcher" FontSize="16" FontWeight="SemiBold"
-                               VerticalAlignment="Center" Margin="10,0,0,0"/>
+    <!-- RootBorder gets a margin while maximized (see code-behind) so the edges
+         don't hang off-screen, which a custom-chrome window otherwise does. -->
+    <Border x:Name="RootBorder">
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="224"/>
+                <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+
+            <!-- ═══════ Sidebar ═══════ -->
+            <Border Grid.Column="0" Background="{StaticResource PanelBrush}"
+                    BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,0,1,0">
+                <DockPanel Margin="14,0,14,16">
+                    <!-- Logo (sits in the draggable caption strip) -->
+                    <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="6,20,0,28">
+                        <Border Width="38" Height="38" CornerRadius="11" Background="{StaticResource AccentGradient}">
+                            <Border.Effect>
+                                <DropShadowEffect Color="{StaticResource AccentColor}" BlurRadius="16"
+                                                  ShadowDepth="0" Opacity="0.45"/>
+                            </Border.Effect>
+                            <TextBlock Style="{StaticResource Icon}" Text="&#xE7FC;" FontSize="19"
+                                       Foreground="White" HorizontalAlignment="Center"/>
+                        </Border>
+                        <StackPanel Margin="12,0,0,0" VerticalAlignment="Center">
+                            <TextBlock Text="FitGirl" FontSize="16" FontWeight="Bold" LineHeight="18"/>
+                            <TextBlock Text="LAUNCHER" FontSize="10" FontWeight="SemiBold"
+                                       Foreground="{StaticResource SubTextBrush}"/>
+                        </StackPanel>
+                    </StackPanel>
+
+                    <!-- Footer: update notice + version -->
+                    <StackPanel DockPanel.Dock="Bottom">
+                        <Button Style="{StaticResource GhostButton}" HorizontalContentAlignment="Left"
+                                Background="{StaticResource AccentSoftBrush}" Foreground="{StaticResource TextBrush}"
+                                Padding="12,10" Margin="0,0,0,12"
+                                ToolTip="A new version is available — click to install it"
+                                Visibility="{Binding HasUpdateAvailable, Converter={StaticResource BoolToVis}}"
+                                Command="{Binding OpenSettingsCommand}">
+                            <StackPanel Orientation="Horizontal">
+                                <Ellipse Width="8" Height="8" Fill="{StaticResource AccentBrush}" Margin="2,0,10,0"/>
+                                <TextBlock Text="Update available" FontWeight="SemiBold"/>
+                            </StackPanel>
+                        </Button>
+                        <TextBlock Text="{Binding VersionText}" FontSize="11" Margin="8,0,0,0"
+                                   Foreground="{StaticResource FaintTextBrush}"/>
+                    </StackPanel>
+
+                    <!-- Navigation -->
+                    <StackPanel>
+                        <Button Style="{StaticResource NavButton}"
+                                Command="{Binding ShowLibraryCommand}"
+                                Tag="{Binding IsSettingsOpen, Converter={StaticResource InvBool}}">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Style="{StaticResource Icon}" Text="&#xE8F1;" Margin="0,0,14,0"/>
+                                <TextBlock Text="Library"/>
+                            </StackPanel>
+                        </Button>
+                        <Button Style="{StaticResource NavButton}"
+                                Command="{Binding SurpriseCommand}"
+                                ToolTip="Can't decide? Open a random game">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Style="{StaticResource Icon}" Text="&#xE8B1;" Margin="0,0,14,0"/>
+                                <TextBlock Text="Surprise me"/>
+                            </StackPanel>
+                        </Button>
+                        <Button Style="{StaticResource NavButton}"
+                                Command="{Binding OpenSettingsCommand}"
+                                Tag="{Binding IsSettingsOpen}">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Style="{StaticResource Icon}" Text="&#xE713;" Margin="0,0,14,0"/>
+                                <TextBlock Text="Settings"/>
+                            </StackPanel>
+                        </Button>
+                    </StackPanel>
+                </DockPanel>
+            </Border>
+
+            <!-- ═══════ Main area ═══════ -->
+            <Grid Grid.Column="1">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="*"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+
+                <!-- Pages share the area. Each page leaves ~36px at the top for the caption strip. -->
+                <Grid Grid.Row="0">
+                    <views:LibraryView
+                        Visibility="{Binding IsLibraryVisible, Converter={StaticResource BoolToVis}}"/>
+                    <views:SettingsView x:Name="SettingsPane"
+                                        Visibility="{Binding IsSettingsOpen, Converter={StaticResource BoolToVis}}"/>
+                    <!-- Visibility lives on a wrapper (DataContext stays MainViewModel) so the
+                         binding can't be detached when the inner DataContext goes null on back-nav. -->
+                    <Grid Visibility="{Binding IsDetailVisible, Converter={StaticResource BoolToVis}}">
+                        <views:GameDetailView DataContext="{Binding SelectedGameDetail}"/>
+                    </Grid>
+                </Grid>
+
+                <!-- Status line -->
+                <TextBlock Grid.Row="1" Text="{Binding StatusText}" Margin="36,6,36,8" FontSize="11"
+                           Foreground="{StaticResource FaintTextBrush}" TextTrimming="CharacterEllipsis"/>
+
+                <!-- Caption buttons, drawn over the top-right of the page -->
+                <StackPanel Grid.Row="0" Orientation="Horizontal"
+                            HorizontalAlignment="Right" VerticalAlignment="Top">
+                    <Button Style="{StaticResource CaptionButton}" Content="&#xE921;"
+                            WindowChrome.IsHitTestVisibleInChrome="True"
+                            ToolTip="Minimize" Click="Minimize_Click"/>
+                    <Button x:Name="MaxButton" Style="{StaticResource CaptionButton}" Content="&#xE922;"
+                            WindowChrome.IsHitTestVisibleInChrome="True"
+                            ToolTip="Maximize" Click="Maximize_Click"/>
+                    <Button Style="{StaticResource CloseCaptionButton}" Content="&#xE8BB;"
+                            WindowChrome.IsHitTestVisibleInChrome="True"
+                            ToolTip="Close" Click="Close_Click"/>
                 </StackPanel>
-                <!-- Update indicator: the startup check found a newer version. Click
-                     to open Settings, where the user downloads it and restarts. -->
-                <Button DockPanel.Dock="Right" Width="26" Height="26" Padding="0"
-                        Background="Transparent" BorderThickness="0" Margin="0,0,10,0"
-                        ToolTip="A new version is available — click to install it"
-                        Visibility="{Binding HasUpdateAvailable, Converter={StaticResource BoolToVis}}"
-                        Command="{Binding OpenSettingsCommand}">
-                    <Ellipse Width="10" Height="10" Fill="{StaticResource AccentBrush}"/>
-                </Button>
-                <ItemsControl DockPanel.Dock="Right" ItemsSource="{Binding NavItems}">
-                    <ItemsControl.ItemsPanel>
-                        <ItemsPanelTemplate>
-                            <StackPanel Orientation="Horizontal"/>
-                        </ItemsPanelTemplate>
-                    </ItemsControl.ItemsPanel>
-                    <ItemsControl.ItemTemplate>
-                        <DataTemplate>
-                            <ToggleButton Style="{StaticResource NavButton}"
-                                          IsChecked="{Binding IsSelected, Mode=TwoWay}"
-                                          Click="NavButton_Click" Tag="{Binding}">
-                                <StackPanel Orientation="Horizontal">
-                                    <TextBlock Text="{Binding Glyph}" Margin="0,0,7,0"/>
-                                    <TextBlock Text="{Binding Label}" VerticalAlignment="Center"/>
-                                </StackPanel>
-                            </ToggleButton>
-                        </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                </ItemsControl>
-            </DockPanel>
-        </Border>
-
-        <!-- Content: library, settings, and the game detail page share the area -->
-        <Grid Grid.Row="1">
-            <views:LibraryView
-                Visibility="{Binding IsLibraryVisible, Converter={StaticResource BoolToVis}}"/>
-            <views:SettingsView x:Name="SettingsPane"
-                                Visibility="{Binding IsSettingsOpen, Converter={StaticResource BoolToVis}}"/>
-            <!-- Visibility lives on a wrapper (DataContext stays MainViewModel) so the
-                 binding can't be detached when the inner DataContext goes null on back-nav. -->
-            <Grid Visibility="{Binding IsDetailVisible, Converter={StaticResource BoolToVis}}">
-                <views:GameDetailView DataContext="{Binding SelectedGameDetail}"/>
             </Grid>
         </Grid>
-
-        <!-- Status bar -->
-        <Border Grid.Row="2" Background="{StaticResource PanelBrush}"
-                BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,1,0,0">
-            <TextBlock Text="{Binding StatusText}" Margin="16,7" FontSize="12"
-                       Foreground="{StaticResource SubTextBrush}"/>
-        </Border>
-    </Grid>
+    </Border>
 </Window>

@@ -63,6 +63,17 @@ public class NotNullToVisibilityConverter : IValueConverter
         => throw new NotSupportedException();
 }
 
+/// <summary>Two-way bridge between a string property and a radio button: checked when the
+/// value equals the parameter; checking it writes the parameter back.</summary>
+public class StringEqualsConverter : IValueConverter
+{
+    public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
+        => string.Equals(value as string, parameter as string, StringComparison.OrdinalIgnoreCase);
+
+    public object? ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture)
+        => value is true ? parameter : Binding.DoNothing;
+}
+
 /// <summary>Visible when the bound LibraryStatus equals the converter parameter (enum name).</summary>
 public class StatusToVisibilityConverter : IValueConverter
 {

@@ -9,7 +9,7 @@ public record SgdbGame(int Id, string Name);
 
 internal record SgdbSearchResponse(bool Success, List<SgdbGame>? Data);
 internal record SgdbGridResponse(bool Success, int Total, List<SgdbGrid>? Data);
-internal record SgdbGrid(int Id, int Score, string? Style, string? Url, string? Thumb);
+internal record SgdbGrid(int Id, int Score, string? Style, string? Url, string? Thumb, int Width, int Height);
 
 /// <summary>
 /// SteamGridDB API v2 client.
@@ -56,10 +56,14 @@ public class SteamGridDbClient
     /// </summary>
     public async Task<string?> GetCoverUrlAsync(int gameId)
     {
-        foreach (var dimensions in new[] { "660x930", "600x900", null })
+        foreach (var dimensions in new[] { "660x930", "600x900", "342x482", null })
         {
+            // The open-ended last pass can return wide banners (460x215, 920x430), which
+            // look stretched on a portrait tile, so it fetches several and keeps only a
+            // tall one. No tall art at all → null, and the caller tries Steam's own cover.
+            var limit = dimensions == null ? 20 : 1;
             var path = $"/api/v2/grids/game/{gameId}?types=static&mimes=image/jpeg,image/png" +
-                       $"&nsfw=false&humor=false&epilepsy=false&limit=1";
+                       $"&nsfw=false&humor=false&epilepsy=false&limit={limit}";
             if (dimensions != null)
                 path += $"&dimensions={dimensions}";
 
@@ -69,9 +73,11 @@ public class SteamGridDbClient
             response.EnsureSuccessStatusCode();
 
             var doc = await response.Content.ReadFromJsonAsync<SgdbGridResponse>(JsonOptions);
-            var url = doc?.Data?.FirstOrDefault()?.Url;
-            if (!string.IsNullOrEmpty(url))
-                return url;
+            var grid = dimensions == null
+                ? doc?.Data?.FirstOrDefault(g => g.Height > g.Width && !string.IsNullOrEmpty(g.Url))
+                : doc?.Data?.FirstOrDefault();
+            if (!string.IsNullOrEmpty(grid?.Url))
+                return grid.Url;
             // 200 with empty data — same as a 404 here: widen the filter and try again.
         }
         return null;

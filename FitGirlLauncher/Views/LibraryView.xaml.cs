@@ -9,4 +9,10 @@ public partial class LibraryView : UserControl
     {
         InitializeComponent();
     }
+
+    private void ClearSearch_Click(object sender, RoutedEventArgs e)
+    {
+        SearchBox.Clear();
+        SearchBox.Focus();
+    }
 }

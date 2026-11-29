@@ -9,6 +9,7 @@ Releases/
 
 # Scratch/notes
 update-plan.txt
+AGENTS.md
 
 # Local app data files — settings.json contains the SteamGridDB API key, never commit these
 settings.json

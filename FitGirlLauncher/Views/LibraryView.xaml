@@ -7,7 +7,9 @@
         <conv:InverseBoolConverter x:Key="InvBool"/>
         <conv:InverseBoolToVisibilityConverter x:Key="InvBoolToVis"/>
         <conv:EmptyStringToVisibilityConverter x:Key="EmptyStrToVis"/>
+        <conv:NonEmptyStringToVisibilityConverter x:Key="NonEmptyStrToVis"/>
         <conv:StatusToVisibilityConverter x:Key="StatusToVis"/>
+        <conv:StringEqualsConverter x:Key="StrEq"/>
     </UserControl.Resources>
     <Grid>
         <Grid.RowDefinitions>
@@ -16,60 +18,100 @@
             <RowDefinition Height="*"/>
         </Grid.RowDefinitions>
 
-        <!-- Toolbar: refresh, search, count -->
-        <Border Grid.Row="0" Background="{StaticResource PanelBrush}"
-                BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,0,0,1">
-            <DockPanel Margin="16,12">
-                <Button DockPanel.Dock="Left" Content="Refresh" MinWidth="92"
-                        Command="{Binding RefreshCommand}"
-                        IsEnabled="{Binding IsScanning, Converter={StaticResource InvBool}}"/>
-                <TextBlock DockPanel.Dock="Right" Text="{Binding GameCountText}"
-                           VerticalAlignment="Center" Margin="14,0,6,0"
-                           Foreground="{StaticResource SubTextBrush}"/>
-                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
-                    <Grid MinWidth="200" MaxWidth="420" Margin="12,0">
-                        <TextBox x:Name="SearchBox"
-                                 Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}"/>
-                        <TextBlock Text="Search games"
-                                   IsHitTestVisible="False"
-                                   VerticalAlignment="Center"
-                                   Margin="11,0,0,0"
-                                   Foreground="{StaticResource SubTextBrush}"
-                                   Visibility="{Binding SearchText, Converter={StaticResource EmptyStrToVis}}"/>
-                    </Grid>
-                    <ComboBox Width="150" Margin="8,0,0,0" VerticalAlignment="Center"
-                              Foreground="Black"
-                              SelectedValue="{Binding SortMode}"
-                              SelectedValuePath="Tag"
-                              ToolTip="Sort the games">
-                        <!-- Item text is an explicit TextBlock with a LOCAL Foreground. The
-                             app-wide implicit TextBlock style (near-white) applies to the
-                             ContentPresenter's internally generated text and beats inherited
-                             values; only a local value on the TextBlock itself wins. -->
-                        <ComboBoxItem Tag="az">
-                            <TextBlock Text="A–Z" Foreground="Black"/>
-                        </ComboBoxItem>
-                        <ComboBoxItem Tag="recent">
-                            <TextBlock Text="Recently added" Foreground="Black"/>
-                        </ComboBoxItem>
-                    </ComboBox>
+        <!-- ═══════ Header ═══════ -->
+        <StackPanel Grid.Row="0" Margin="36,40,36,10">
+            <DockPanel>
+                <StackPanel DockPanel.Dock="Left">
+                    <TextBlock Text="Your games" FontSize="30" FontWeight="Bold"/>
+                    <TextBlock Text="{Binding GameCountText}" Margin="1,4,0,0" FontSize="13"
+                               Foreground="{StaticResource SubTextBrush}"/>
                 </StackPanel>
+                <Button DockPanel.Dock="Right" Style="{StaticResource GhostButton}"
+                        VerticalAlignment="Bottom" Padding="12,8"
+                        Command="{Binding RefreshCommand}"
+                        IsEnabled="{Binding IsScanning, Converter={StaticResource InvBool}}"
+                        ToolTip="Scan the library folders again">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Style="{StaticResource Icon}" Text="&#xE72C;" FontSize="13" Margin="0,0,8,0"/>
+                        <TextBlock Text="Refresh"/>
+                    </StackPanel>
+                </Button>
+                <Border/>
             </DockPanel>
-        </Border>
+
+            <!-- Search + sort -->
+            <DockPanel Margin="0,22,0,0">
+                <!-- Segmented sort control -->
+                <Border DockPanel.Dock="Right" Background="{StaticResource CardBrush}"
+                        BorderBrush="{StaticResource BorderBrush}" BorderThickness="1"
+                        CornerRadius="11" Padding="3" VerticalAlignment="Center">
+                    <StackPanel Orientation="Horizontal">
+                        <RadioButton Style="{StaticResource SegmentButton}" GroupName="Sort"
+                                     IsChecked="{Binding SortMode, Converter={StaticResource StrEq}, ConverterParameter=az}"
+                                     ToolTip="Sort by name">
+                            <TextBlock Text="A–Z"/>
+                        </RadioButton>
+                        <RadioButton Style="{StaticResource SegmentButton}" GroupName="Sort"
+                                     IsChecked="{Binding SortMode, Converter={StaticResource StrEq}, ConverterParameter=recent}"
+                                     ToolTip="Newest games first">
+                            <TextBlock Text="Recently added"/>
+                        </RadioButton>
+                    </StackPanel>
+                </Border>
+
+                <!-- Search pill -->
+                <Border HorizontalAlignment="Left" Width="380" Height="42" Margin="0,0,16,0"
+                        Background="{StaticResource CardBrush}" CornerRadius="21"
+                        BorderThickness="1">
+                    <Border.Style>
+                        <Style TargetType="Border">
+                            <Setter Property="BorderBrush" Value="{StaticResource BorderBrush}"/>
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding IsKeyboardFocusWithin, RelativeSource={RelativeSource Self}}" Value="True">
+                                    <Setter Property="BorderBrush" Value="{StaticResource AccentBrush}"/>
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Border.Style>
+                    <Grid Margin="16,0,8,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Style="{StaticResource Icon}" Text="&#xE721;" FontSize="14"
+                                   Foreground="{StaticResource SubTextBrush}"/>
+                        <TextBox x:Name="SearchBox" Grid.Column="1" Style="{StaticResource BareTextBox}"
+                                 Margin="12,0,0,0" FontSize="14"
+                                 Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}"/>
+                        <TextBlock Grid.Column="1" Text="Search your games" Margin="14,0,0,0" FontSize="14"
+                                   IsHitTestVisible="False" VerticalAlignment="Center"
+                                   Foreground="{StaticResource FaintTextBrush}"
+                                   Visibility="{Binding SearchText, Converter={StaticResource EmptyStrToVis}}"/>
+                        <!-- clear button -->
+                        <Button Grid.Column="2" Style="{StaticResource GhostButton}" Padding="8,6"
+                                Click="ClearSearch_Click" ToolTip="Clear search (Esc)"
+                                Visibility="{Binding SearchText, Converter={StaticResource NonEmptyStrToVis}}">
+                            <TextBlock Style="{StaticResource Icon}" Text="&#xE711;" FontSize="10"/>
+                        </Button>
+                    </Grid>
+                </Border>
+            </DockPanel>
+        </StackPanel>
 
         <!-- Thin progress line while scanning -->
-        <ProgressBar Grid.Row="1" Height="3" BorderThickness="0"
+        <ProgressBar Grid.Row="1" Height="2" BorderThickness="0" Margin="36,0"
                      Background="Transparent" Foreground="{StaticResource AccentBrush}"
                      IsIndeterminate="True"
                      Visibility="{Binding IsScanning, Converter={StaticResource BoolToVis}}"/>
 
-        <!-- Content area -->
+        <!-- ═══════ Content ═══════ -->
         <Grid Grid.Row="2">
 
             <!-- Game grid -->
             <ScrollViewer VerticalScrollBarVisibility="Auto"
                           Visibility="{Binding Status, Converter={StaticResource StatusToVis}, ConverterParameter=Ready}">
-                <ItemsControl x:Name="GamesItems" ItemsSource="{Binding GamesView}" Margin="16">
+                <ItemsControl x:Name="GamesItems" ItemsSource="{Binding GamesView}" Margin="26,4,26,24">
                     <!-- Sections stack vertically (GroupStyle.Panel hosts the groups);
                          tiles wrap inside each section (the ItemsPanel is what
                          WPF uses for the items within each group).
@@ -78,9 +120,14 @@
                         <GroupStyle>
                             <GroupStyle.HeaderTemplate>
                                 <DataTemplate>
-                                    <TextBlock Text="{Binding Name}"
-                                               FontSize="16" FontWeight="SemiBold"
-                                               Margin="0,12,0,2"/>
+                                    <StackPanel Orientation="Horizontal" Margin="10,22,0,4">
+                                        <TextBlock Text="{Binding Name}" FontSize="18" FontWeight="SemiBold"/>
+                                        <Border Margin="10,2,0,0" Padding="8,1" CornerRadius="9"
+                                                Background="#14FFFFFF" VerticalAlignment="Center">
+                                            <TextBlock Text="{Binding ItemCount}" FontSize="11" FontWeight="SemiBold"
+                                                       Foreground="{StaticResource SubTextBrush}"/>
+                                        </Border>
+                                    </StackPanel>
                                 </DataTemplate>
                             </GroupStyle.HeaderTemplate>
                             <GroupStyle.Panel>
@@ -97,11 +144,10 @@
                     </ItemsControl.ItemsPanel>
                     <ItemsControl.ItemTemplate>
                         <DataTemplate>
-                            <!-- Left click navigates straight to the detail page;
-                                 the ContextMenu below is right-click only (WPF default). -->
-                            <Button Style="{StaticResource TileButton}"
-                                    Width="176" Margin="8"
-                                    ToolTip="{Binding FolderName}"
+                            <!-- Left click opens the game page; right click shows the menu. -->
+                            <Button x:Name="tile" Style="{StaticResource TileButton}"
+                                    Width="184" Margin="10,12"
+                                    ToolTip="{Binding FoldersTip}"
                                     Command="{Binding DataContext.OpenGameCommand, Source={x:Reference GamesItems}}"
                                     CommandParameter="{Binding}">
                                 <Button.ContextMenu>
@@ -117,81 +163,146 @@
                                                   CommandParameter="{Binding}"/>
                                     </ContextMenu>
                                 </Button.ContextMenu>
-                                <Grid>
-                                    <Grid.RowDefinitions>
-                                        <RowDefinition Height="Auto"/>
-                                        <RowDefinition Height="Auto"/>
-                                    </Grid.RowDefinitions>
-                                    <Grid Grid.Row="0" Height="216">
-                                        <Image Source="{Binding ArtImage}"
-                                               Stretch="UniformToFill"
-                                               RenderOptions.BitmapScalingMode="HighQuality"
-                                               Visibility="{Binding HasArt, Converter={StaticResource BoolToVis}}"/>
-                                        <Border Background="{StaticResource PanelBrush}"
+                                <StackPanel>
+                                    <!-- Cover (2:3, like a game box) -->
+                                    <Grid Height="276">
+                                        <!-- glow + outline, shown on hover -->
+                                        <Border x:Name="glow" CornerRadius="14" Background="{StaticResource CardBrush}"
+                                                Visibility="Hidden">
+                                            <Border.Effect>
+                                                <DropShadowEffect Color="{StaticResource AccentColor}" BlurRadius="28"
+                                                                  ShadowDepth="0" Opacity="0.75"/>
+                                            </Border.Effect>
+                                        </Border>
+
+                                        <!-- placeholder when there's no cover: the title on a gradient -->
+                                        <Border CornerRadius="14"
                                                 Visibility="{Binding HasArt, Converter={StaticResource InvBoolToVis}}">
-                                            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
-                                                <TextBlock Text="❖" FontSize="28" HorizontalAlignment="Center"
-                                                           Foreground="{StaticResource SubTextBrush}"/>
-                                                <TextBlock Text="No cover found" Margin="0,8,0,0" FontSize="11"
-                                                           HorizontalAlignment="Center"
+                                            <Border.Background>
+                                                <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                                                    <GradientStop Color="#FF2A2140" Offset="0"/>
+                                                    <GradientStop Color="#FF1B1F29" Offset="1"/>
+                                                </LinearGradientBrush>
+                                            </Border.Background>
+                                            <StackPanel VerticalAlignment="Center" Margin="16">
+                                                <TextBlock Style="{StaticResource Icon}" Text="&#xE7FC;" FontSize="34"
+                                                           HorizontalAlignment="Center" Opacity="0.35"/>
+                                                <TextBlock Text="{Binding CleanTitle}" Margin="0,14,0,0"
+                                                           FontSize="15" FontWeight="SemiBold"
+                                                           TextAlignment="Center" TextWrapping="Wrap"
                                                            Foreground="{StaticResource SubTextBrush}"/>
                                             </StackPanel>
                                         </Border>
 
+                                        <!-- the cover art itself, with rounded corners -->
+                                        <Border CornerRadius="14" RenderOptions.BitmapScalingMode="HighQuality"
+                                                Visibility="{Binding HasArt, Converter={StaticResource BoolToVis}}">
+                                            <Border.Background>
+                                                <ImageBrush ImageSource="{Binding ArtImage}" Stretch="UniformToFill"/>
+                                            </Border.Background>
+                                        </Border>
+
+                                        <!-- outline -->
+                                        <Border x:Name="outline" CornerRadius="14" BorderThickness="1"
+                                                BorderBrush="#1FFFFFFF"/>
+
                                         <!-- cover-art loading spinner -->
                                         <Control Style="{StaticResource ArtSpinner}"
-                                                 HorizontalAlignment="Left" VerticalAlignment="Top" Margin="6"
+                                                 HorizontalAlignment="Left" VerticalAlignment="Top" Margin="8"
                                                  Visibility="{Binding ArtLoading, Converter={StaticResource BoolToVis}}"/>
 
+                                        <!-- NEW badge: folder added in the last two weeks -->
+                                        <Border HorizontalAlignment="Right" VerticalAlignment="Top" Margin="10"
+                                                Background="{StaticResource AccentGradient}" CornerRadius="6"
+                                                Padding="8,3"
+                                                Visibility="{Binding IsNew, Converter={StaticResource BoolToVis}}">
+                                            <TextBlock Text="NEW" FontSize="10" FontWeight="Bold" Foreground="White"/>
+                                        </Border>
+
+                                        <!-- Steam match looks wrong — open the game to check it -->
+                                        <Border HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="10"
+                                                Width="26" Height="26" CornerRadius="13" Background="#FFE0A11B"
+                                                ToolTip="The Steam details for this game might be for a different game — open it to check"
+                                                Visibility="{Binding MatchDoubtful, Converter={StaticResource BoolToVis}}">
+                                            <TextBlock Text="?" FontWeight="Bold" FontSize="14" Foreground="#FF0E1015"
+                                                       HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                        </Border>
+
+                                        <!-- play hint on hover -->
+                                        <Border x:Name="playHint" Width="48" Height="48" CornerRadius="24"
+                                                HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="12"
+                                                Background="{StaticResource AccentGradient}" Opacity="0">
+                                            <TextBlock Style="{StaticResource Icon}" Text="&#xE768;" FontSize="18"
+                                                       Foreground="White" HorizontalAlignment="Center" Margin="3,0,0,0"/>
+                                        </Border>
                                     </Grid>
-                                    <TextBlock Grid.Row="1"
-                                               Text="{Binding CleanTitle}"
-                                               Margin="10,9,10,12"
-                                               FontSize="13" FontWeight="SemiBold"
-                                               TextWrapping="Wrap"
-                                               MaxHeight="34"
+                                    <TextBlock x:Name="title" Text="{Binding CleanTitle}"
+                                               Margin="4,12,4,0"
+                                               FontSize="14" FontWeight="SemiBold"
+                                               TextWrapping="Wrap" MaxHeight="40"
                                                TextTrimming="CharacterEllipsis"/>
-                                </Grid>
+                                    <StackPanel Orientation="Horizontal" Margin="4,4,4,0"
+                                                Visibility="{Binding HasMultipleVersions, Converter={StaticResource BoolToVis}}">
+                                        <TextBlock Style="{StaticResource Icon}" Text="&#xE8B7;" FontSize="11"
+                                                   Foreground="{StaticResource SubTextBrush}" Margin="0,0,6,0"/>
+                                        <TextBlock Text="{Binding VersionCountText}" FontSize="12"
+                                                   Foreground="{StaticResource SubTextBrush}"/>
+                                    </StackPanel>
+                                </StackPanel>
                             </Button>
+                            <DataTemplate.Triggers>
+                                <DataTrigger Binding="{Binding IsMouseOver, ElementName=tile}" Value="True">
+                                    <Setter TargetName="glow" Property="Visibility" Value="Visible"/>
+                                    <Setter TargetName="outline" Property="BorderBrush" Value="#88FF5C8A"/>
+                                    <Setter TargetName="playHint" Property="Opacity" Value="1"/>
+                                    <Setter TargetName="title" Property="Foreground" Value="White"/>
+                                </DataTrigger>
+                            </DataTemplate.Triggers>
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
             </ScrollViewer>
 
             <!-- No library set -->
-            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="440"
+            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="460"
                         Visibility="{Binding Status, Converter={StaticResource StatusToVis}, ConverterParameter=NotSet}">
-                <TextBlock Text="No library folder set yet"
-                           FontSize="20" FontWeight="SemiBold" HorizontalAlignment="Center"/>
-                <TextBlock Margin="0,10,0,22" TextWrapping="Wrap" HorizontalAlignment="Center"
+                <TextBlock Style="{StaticResource Icon}" Text="&#xE8B7;" FontSize="44" HorizontalAlignment="Center"
+                           Foreground="{StaticResource AccentBrush}"/>
+                <TextBlock Text="Let's find your games" Margin="0,18,0,0"
+                           FontSize="22" FontWeight="Bold" HorizontalAlignment="Center"/>
+                <TextBlock Margin="0,10,0,24" TextWrapping="Wrap" TextAlignment="Center" HorizontalAlignment="Center"
                            Foreground="{StaticResource SubTextBrush}"
                            Text="Point the launcher at the folders that hold your game folders (the ones with [FitGirl Repack] in the name) and your library will appear here."/>
                 <Button Content="Open Settings" Style="{StaticResource PrimaryButton}"
-                        Padding="18,9" HorizontalAlignment="Center"
+                        Padding="22,11" HorizontalAlignment="Center"
                         Command="{Binding OpenSettingsCommand}"/>
             </StackPanel>
 
             <!-- Library unreachable -->
-            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="480"
+            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="500"
                         Visibility="{Binding Status, Converter={StaticResource StatusToVis}, ConverterParameter=Unreachable}">
-                <TextBlock Text="Can't reach your library"
-                           FontSize="20" FontWeight="SemiBold" HorizontalAlignment="Center"/>
-                <TextBlock Text="{Binding StatusMessage}" Margin="0,10,0,22" TextWrapping="Wrap"
+                <TextBlock Style="{StaticResource Icon}" Text="&#xE7BA;" FontSize="44" HorizontalAlignment="Center"
+                           Foreground="{StaticResource DangerBrush}"/>
+                <TextBlock Text="Can't reach your library" Margin="0,18,0,0"
+                           FontSize="22" FontWeight="Bold" HorizontalAlignment="Center"/>
+                <TextBlock Text="{Binding StatusMessage}" Margin="0,10,0,24" TextWrapping="Wrap" TextAlignment="Center"
                            HorizontalAlignment="Center" Foreground="{StaticResource SubTextBrush}"/>
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
-                    <Button Content="Retry" Style="{StaticResource PrimaryButton}" Padding="18,9"
+                    <Button Content="Try again" Style="{StaticResource PrimaryButton}" Padding="22,11"
                             Command="{Binding RefreshCommand}"/>
-                    <Button Content="Open Settings" Padding="18,9" Margin="10,0,0,0"
+                    <Button Content="Open Settings" Padding="20,10" Margin="12,0,0,0"
                             Command="{Binding OpenSettingsCommand}"/>
                 </StackPanel>
             </StackPanel>
 
             <!-- No games found -->
-            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="440"
+            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="460"
                         Visibility="{Binding Status, Converter={StaticResource StatusToVis}, ConverterParameter=Empty}">
-                <TextBlock Text="No games found"
-                           FontSize="20" FontWeight="SemiBold" HorizontalAlignment="Center"/>
-                <TextBlock Margin="0,10,0,0" TextWrapping="Wrap" HorizontalAlignment="Center"
+                <TextBlock Style="{StaticResource Icon}" Text="&#xE7FC;" FontSize="44" HorizontalAlignment="Center"
+                           Foreground="{StaticResource SubTextBrush}"/>
+                <TextBlock Text="No games found" Margin="0,18,0,0"
+                           FontSize="22" FontWeight="Bold" HorizontalAlignment="Center"/>
+                <TextBlock Margin="0,10,0,0" TextWrapping="Wrap" TextAlignment="Center" HorizontalAlignment="Center"
                            Foreground="{StaticResource SubTextBrush}"
                            Text="No folders with [FitGirl Repack] in the name were found in any of your library folders."/>
             </StackPanel>

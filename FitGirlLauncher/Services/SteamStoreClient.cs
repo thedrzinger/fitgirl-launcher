@@ -16,7 +16,18 @@ public record SteamAppDetails(
     string ShortDescription,
     IReadOnlyList<string> ScreenshotUrls,
     IReadOnlyList<string> ScreenshotThumbUrls,
-    string CoverImageUrl);
+    string CoverImageUrl,
+    SteamExtras Extras);
+
+/// <summary>Extra store facts shown on the detail page: genres, release date, and the
+/// age rating (ESRB, else PEGI, else Steam's own age gate) so a parent can see at a
+/// glance whether a game suits the kids.</summary>
+public record SteamExtras(
+    IReadOnlyList<string> Genres,
+    string? ReleaseDate,
+    string? AgeRating,
+    string? AgeRatingNotes,
+    long? StorageMb = null);
 
 /// <summary>
 /// Keyless Steam storefront API:
@@ -44,13 +55,55 @@ public class SteamStoreClient
     /// </summary>
     public async Task<SteamSearchHit?> ResolveAppIdAsync(string title)
     {
+        // Score every hit against the folder title rather than trusting Steam's first
+        // result — "Curiosity" used to land on "Touhou: Scarlet Curiosity" because Steam
+        // ranked it first. Stop as soon as a term yields a confident match; otherwise
+        // keep the best hit across all terms (it gets flagged as doubtful in the UI).
+        SteamSearchHit? best = null;
+        var bestScore = -1;
         foreach (var term in BuildSearchTerms(title))
         {
-            var hit = await SearchAsync(term);
-            if (hit is not null)
-                return hit;
+            var hits = await SearchMultipleAsync(term, max: 10);
+            var pick = PickBest(title, hits);
+            if (pick is null)
+                continue;
+            var score = TitleMatcher.Score(title, pick.Name);
+            if (score > bestScore)
+            {
+                best = pick;
+                bestScore = score;
+            }
+            if (bestScore >= TitleMatcher.ConfidentScore)
+                break;
         }
-        return null;
+        return best;
+    }
+
+    /// <summary>Highest-scoring hit; ties keep Steam's order. Soundtracks, demos and
+    /// "playtest" entries lose to the game itself. Null when there are no hits.</summary>
+    public static SteamSearchHit? PickBest(string title, IReadOnlyList<SteamSearchHit> hits)
+    {
+        SteamSearchHit? best = null;
+        var bestScore = int.MinValue;
+        foreach (var hit in hits)
+        {
+            var score = TitleMatcher.Score(title, hit.Name);
+            if (IsExtra(hit.Name) && !IsExtra(title))
+                score -= 30;
+            if (score > bestScore)
+            {
+                best = hit;
+                bestScore = score;
+            }
+        }
+        return best;
+    }
+
+    private static bool IsExtra(string name)
+    {
+        var n = TitleMatcher.Normalize(name);
+        return n.EndsWith(" soundtrack") || n.EndsWith(" ost") || n.EndsWith(" demo") ||
+               n.EndsWith(" playtest") || n.EndsWith(" artbook") || n.Contains(" dlc");
     }
 
     private static IEnumerable<string> BuildSearchTerms(string title)
@@ -78,23 +131,6 @@ public class SteamStoreClient
         foreach (var c in s)
             sb.Append(char.IsLetterOrDigit(c) ? c : ' ');
         return string.Join(' ', sb.ToString().Split(' ', StringSplitOptions.RemoveEmptyEntries));
-    }
-
-    private static async Task<SteamSearchHit?> SearchAsync(string term)
-    {
-        var path = $"/api/storesearch/?term={Uri.EscapeDataString(term)}&l=english&cc=us";
-        using var response = await SendWithBackoffAsync(path);
-        using var doc = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync());
-
-        if (!doc.RootElement.TryGetProperty("items", out var items) ||
-            items.ValueKind != JsonValueKind.Array ||
-            items.GetArrayLength() == 0)
-            return null;
-
-        var first = items[0];
-        return new SteamSearchHit(
-            first.GetProperty("id").GetInt32(),
-            first.TryGetProperty("name", out var name) ? name.GetString() ?? "" : "");
     }
 
     /// <summary>
@@ -170,8 +206,142 @@ public class SteamStoreClient
         if (string.IsNullOrWhiteSpace(cover))
             cover = data.TryGetProperty("header_image", out var hi) ? hi.GetString() : null;
 
-        return new SteamAppDetails(appId, name, shortDescription, screenshots, screenshotThumbs, cover ?? "");
+        return new SteamAppDetails(appId, name, shortDescription, screenshots, screenshotThumbs, cover ?? "",
+            ParseExtras(data));
     }
+
+    private static SteamExtras ParseExtras(JsonElement data)
+    {
+        var genres = new List<string>();
+        if (data.TryGetProperty("genres", out var g) && g.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var genre in g.EnumerateArray())
+            {
+                var desc = ReadString(genre, "description");
+                if (!string.IsNullOrWhiteSpace(desc))
+                    genres.Add(desc);
+            }
+        }
+
+        string? releaseDate = null;
+        if (data.TryGetProperty("release_date", out var rd) && rd.ValueKind == JsonValueKind.Object)
+            releaseDate = ReadString(rd, "date");
+        if (string.IsNullOrWhiteSpace(releaseDate))
+            releaseDate = null;
+
+        string? rating = null;
+        string? notes = null;
+        if (data.TryGetProperty("ratings", out var ratings) && ratings.ValueKind == JsonValueKind.Object)
+        {
+            if (ratings.TryGetProperty("esrb", out var esrb) && esrb.ValueKind == JsonValueKind.Object)
+            {
+                rating = EsrbLabel(ReadString(esrb, "rating"));
+                if (rating is not null)
+                    notes = ReadString(esrb, "descriptors");
+            }
+            if (rating is null && ratings.TryGetProperty("pegi", out var pegi) && pegi.ValueKind == JsonValueKind.Object &&
+                int.TryParse(ReadString(pegi, "rating"), out var pegiAge))
+            {
+                rating = $"PEGI {pegiAge}";
+                notes = ReadString(pegi, "descriptors");
+            }
+            // Many games only carry other boards (USK, Brazil's DEJUS, Steam Germany...).
+            // Use the strictest numeric age among them; their descriptors are often not
+            // in English, so they're skipped.
+            if (rating is null)
+            {
+                var strictest = 0;
+                foreach (var board in ratings.EnumerateObject())
+                {
+                    if (board.Value.ValueKind == JsonValueKind.Object &&
+                        int.TryParse(ReadString(board.Value, "rating"), out var boardAge) &&
+                        boardAge is > 0 and <= 21)
+                        strictest = Math.Max(strictest, boardAge);
+                }
+                if (strictest > 0)
+                    rating = $"Ages {strictest}+";
+            }
+        }
+        if (rating is null && data.TryGetProperty("required_age", out var ra))
+        {
+            var age = ra.ValueKind switch
+            {
+                JsonValueKind.Number when ra.TryGetInt32(out var n) => n,
+                JsonValueKind.String when int.TryParse(ra.GetString(), out var a) => a,
+                _ => 0
+            };
+            if (age > 0)
+                rating = $"Ages {age}+";
+        }
+        if (notes is not null)
+        {
+            // Steam sends descriptors as newline- or comma-separated text.
+            notes = string.Join(", ", notes.Split(new[] { '\n', '\r', ',' },
+                StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
+            if (notes.Length == 0)
+                notes = null;
+        }
+
+        return new SteamExtras(genres, releaseDate, rating, notes, ParseStorageMb(data));
+    }
+
+    // "<strong>Storage:</strong> 20 GB available space" (also "Hard Drive:", "Hard Disk Space:")
+    private static readonly System.Text.RegularExpressions.Regex StorageLine = new(
+        @"(?:Storage|Hard\s*Drive|Hard\s*Disk(?:\s*Space)?|Disk\s*Space)\s*:\s*(?:</strong>)?\s*([\d.,]+)\s*(TB|GB|MB)",
+        System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Compiled);
+
+    /// <summary>Install size from the PC system requirements (largest of minimum /
+    /// recommended), in MB. Null when Steam doesn't list one.</summary>
+    public static long? ParseStorageMb(JsonElement data)
+    {
+        if (!data.TryGetProperty("pc_requirements", out var req) || req.ValueKind != JsonValueKind.Object)
+            return null;
+        long? best = null;
+        foreach (var level in new[] { "minimum", "recommended" })
+        {
+            var mb = ParseStorageMb(ReadString(req, level));
+            if (mb is not null && (best is null || mb > best))
+                best = mb;
+        }
+        return best;
+    }
+
+    public static long? ParseStorageMb(string? requirementsHtml)
+    {
+        if (string.IsNullOrEmpty(requirementsHtml))
+            return null;
+        var m = StorageLine.Match(requirementsHtml);
+        if (!m.Success)
+            return null;
+        // "1,500 MB" is thousands; "1,5 GB" is a decimal comma.
+        var raw = m.Groups[1].Value;
+        raw = System.Text.RegularExpressions.Regex.IsMatch(raw, @"^\d{1,3}(,\d{3})+$")
+            ? raw.Replace(",", "")
+            : raw.Replace(',', '.');
+        if (!double.TryParse(raw,
+                System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var value))
+            return null;
+        var mb = m.Groups[2].Value.ToUpperInvariant() switch
+        {
+            "TB" => value * 1024 * 1024,
+            "GB" => value * 1024,
+            _ => value
+        };
+        return mb > 0 ? (long)Math.Round(mb) : null;
+    }
+
+    private static string? ReadString(JsonElement obj, string name) =>
+        obj.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+
+    private static string? EsrbLabel(string? code) => code?.Trim().ToLowerInvariant() switch
+    {
+        "e" => "ESRB E · Everyone",
+        "e10" => "ESRB E10+ · Everyone 10+",
+        "t" => "ESRB T · Teen",
+        "m" => "ESRB M · Mature 17+",
+        "ao" => "ESRB AO · Adults only",
+        _ => null // "rp" (rating pending) or unknown — fall through to PEGI / age gate
+    };
 
     /// <summary>
     /// GET that backs off (5s, then 20s) on 403/429 — Steam's rate-limit answers —
