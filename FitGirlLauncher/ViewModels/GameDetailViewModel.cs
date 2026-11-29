@@ -118,10 +118,13 @@ public class GameDetailViewModel : ObservableObject
     private static readonly ConcurrentDictionary<string, ImageSource> ThumbnailCache = new();
 
     private readonly Action<GameEntry>? _versionChosen;
+    private readonly Action<IReadOnlyList<ScreenshotItem>, int, string>? _openViewer;
 
     public GameDetailViewModel(GameEntry game, SteamDetailStore steamStore, SteamDetailsService steamService,
-        Action<GameEntry> launch, Action close, Action<GameEntry>? versionChosen = null)
+        Action<GameEntry> launch, Action close, Action<GameEntry>? versionChosen = null,
+        Action<IReadOnlyList<ScreenshotItem>, int, string>? openViewer = null)
     {
+        _openViewer = openViewer;
         _game = game;
         _steamStore = steamStore;
         _steamService = steamService;
@@ -681,6 +684,6 @@ public class GameDetailViewModel : ObservableObject
             return;
         var items = Screenshots.ToList();
         var index = Math.Max(0, items.IndexOf(item));
-        new ScreenshotWindow(items, index, Title) { Owner = Application.Current.MainWindow }.Show();
+        _openViewer?.Invoke(items, index, Title);
     }
 }

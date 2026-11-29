@@ -31,7 +31,22 @@
     <!-- RootBorder gets a margin while maximized (see code-behind) so the edges
          don't hang off-screen, which a custom-chrome window otherwise does. -->
     <Border x:Name="RootBorder">
-        <Grid>
+      <Grid>
+        <!-- Everything except the screenshot popup; blurred while the popup is open. -->
+        <Grid x:Name="AppContent">
+            <Grid.Style>
+                <Style TargetType="Grid">
+                    <Style.Triggers>
+                        <DataTrigger Binding="{Binding IsViewerOpen}" Value="True">
+                            <Setter Property="Effect">
+                                <Setter.Value>
+                                    <BlurEffect Radius="14" KernelType="Gaussian"/>
+                                </Setter.Value>
+                            </Setter>
+                        </DataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </Grid.Style>
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="224"/>
                 <ColumnDefinition Width="*"/>
@@ -63,12 +78,12 @@
                         <Button Style="{StaticResource GhostButton}" HorizontalContentAlignment="Left"
                                 Background="{StaticResource AccentSoftBrush}" Foreground="{StaticResource TextBrush}"
                                 Padding="12,10" Margin="0,0,0,12"
-                                ToolTip="A new version is available — click to install it"
+                                ToolTip="A new version is available — click to download and install it"
                                 Visibility="{Binding HasUpdateAvailable, Converter={StaticResource BoolToVis}}"
                                 Command="{Binding OpenSettingsCommand}">
                             <StackPanel Orientation="Horizontal">
                                 <Ellipse Width="8" Height="8" Fill="{StaticResource AccentBrush}" Margin="2,0,10,0"/>
-                                <TextBlock Text="Update available" FontWeight="SemiBold"/>
+                                <TextBlock Text="{Binding UpdateButtonText}" FontWeight="SemiBold"/>
                             </StackPanel>
                         </Button>
                         <TextBlock Text="{Binding VersionText}" FontSize="11" Margin="8,0,0,0"
@@ -144,5 +159,83 @@
                 </StackPanel>
             </Grid>
         </Grid>
+
+        <!-- ═══════ Screenshot popup ═══════ -->
+        <Grid DataContext="{Binding ScreenshotViewer}"
+              Visibility="{Binding DataContext.IsViewerOpen, ElementName=AppContent, Converter={StaticResource BoolToVis}}">
+            <Grid.Style>
+                <Style TargetType="Grid">
+                    <Style.Triggers>
+                        <Trigger Property="IsVisible" Value="True">
+                            <Trigger.EnterActions>
+                                <BeginStoryboard>
+                                    <Storyboard>
+                                        <DoubleAnimation Storyboard.TargetProperty="Opacity" From="0" To="1"
+                                                         Duration="0:0:0.15"/>
+                                    </Storyboard>
+                                </BeginStoryboard>
+                            </Trigger.EnterActions>
+                        </Trigger>
+                    </Style.Triggers>
+                </Style>
+            </Grid.Style>
+
+            <!-- dimmed backdrop: click anywhere on it to close -->
+            <Rectangle Fill="#A60E1015" MouseLeftButtonUp="ViewerBackdrop_Click" Cursor="Hand"/>
+
+            <!-- the picture, in a rounded frame -->
+            <Grid Margin="90,56,90,64" HorizontalAlignment="Center" VerticalAlignment="Center">
+                <Border CornerRadius="16" Background="{StaticResource CardBrush}" Padding="8"
+                        BorderBrush="#26FFFFFF" BorderThickness="1">
+                    <Border.Effect>
+                        <DropShadowEffect BlurRadius="40" ShadowDepth="10" Opacity="0.6"/>
+                    </Border.Effect>
+                    <Grid MinWidth="320" MinHeight="180">
+                        <Image Source="{Binding Image}" Stretch="Uniform"
+                               RenderOptions.BitmapScalingMode="HighQuality"/>
+                        <ProgressBar IsIndeterminate="True" Width="120" Height="3" BorderThickness="0"
+                                     Background="Transparent" Foreground="{StaticResource AccentBrush}"
+                                     VerticalAlignment="Bottom" Margin="0,0,0,10"
+                                     Visibility="{Binding IsLoading, Converter={StaticResource BoolToVis}}"/>
+                        <TextBlock Text="Couldn't load this screenshot." HorizontalAlignment="Center"
+                                   VerticalAlignment="Center" Foreground="{StaticResource SubTextBrush}"
+                                   Visibility="{Binding Failed, Converter={StaticResource BoolToVis}}"/>
+                    </Grid>
+                </Border>
+                <!-- × close, on the frame's corner -->
+                <Button Style="{StaticResource GhostButton}" Width="38" Height="38" Padding="0"
+                        HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,-19,-19,0"
+                        Background="#FF262B37" Foreground="{StaticResource TextBrush}"
+                        Command="{Binding CloseCommand}" ToolTip="Close (Esc)">
+                    <TextBlock Style="{StaticResource Icon}" Text="&#xE8BB;" FontSize="12"/>
+                </Button>
+            </Grid>
+
+            <!-- previous / next -->
+            <Button Style="{StaticResource GhostButton}" Width="52" Height="52" Padding="0"
+                    HorizontalAlignment="Left" VerticalAlignment="Center" Margin="22,0,0,0"
+                    Background="#B3262B37" Foreground="{StaticResource TextBrush}"
+                    Command="{Binding PreviousCommand}" ToolTip="Previous (←)"
+                    Visibility="{Binding HasMany, Converter={StaticResource BoolToVis}}">
+                <TextBlock Style="{StaticResource Icon}" Text="&#xE76B;" FontSize="18"/>
+            </Button>
+            <Button Style="{StaticResource GhostButton}" Width="52" Height="52" Padding="0"
+                    HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,22,0"
+                    Background="#B3262B37" Foreground="{StaticResource TextBrush}"
+                    Command="{Binding NextCommand}" ToolTip="Next (→)"
+                    Visibility="{Binding HasMany, Converter={StaticResource BoolToVis}}">
+                <TextBlock Style="{StaticResource Icon}" Text="&#xE76C;" FontSize="18"/>
+            </Button>
+
+            <!-- title + counter -->
+            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,18"
+                        Orientation="Horizontal" IsHitTestVisible="False">
+                <TextBlock Text="{Binding GameTitle}" FontWeight="SemiBold" FontSize="13"/>
+                <TextBlock Text="{Binding Counter}" FontSize="13" Margin="12,0,0,0"
+                           Foreground="{StaticResource SubTextBrush}"
+                           Visibility="{Binding HasMany, Converter={StaticResource BoolToVis}}"/>
+            </StackPanel>
+        </Grid>
+      </Grid>
     </Border>
 </Window>

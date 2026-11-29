@@ -10,7 +10,7 @@ namespace FitGirlLauncher.Views;
 /// Manual Steam match picker: lists the top store-search results for a game's title
 /// and applies the one the user clicks. Applies through SteamDetailStore.ApplyTo —
 /// the same persistence path the automatic lookup uses, so the fix sticks (survives
-/// restarts and re-scans). Code-behind only, same style as ScreenshotWindow.
+/// restarts and re-scans). Code-behind only.
 /// </summary>
 public class SteamMatchWindow : Window
 {

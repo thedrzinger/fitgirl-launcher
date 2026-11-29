@@ -6,10 +6,11 @@ using Velopack.Sources;
 namespace FitGirlLauncher.Services;
 
 /// <summary>
-/// Self-updating via Velopack. The startup check is notify-only: it reports a
-/// newer version (UpdateAvailable) but never downloads. Downloads happen only
-/// when the user clicks "Check for updates" in Settings (UpdateReady). The new
-/// version swaps in when the user restarts.
+/// Self-updating via Velopack. Checking (on startup, or "Check for updates" in
+/// Settings) never downloads: it only finds out whether a newer version exists and
+/// remembers it (UpdateAvailable / AvailableVersion). Nothing is downloaded until
+/// the user clicks "Download and install", which downloads, then restarts into the
+/// new version.
 ///
 /// Everything here is designed to fail silently — an update problem must never
 /// take down the launcher. Failures are written to
@@ -21,24 +22,26 @@ public sealed class UpdateService
 
     private readonly UpdateManager _manager = new(new GithubSource(GetRepoUrl(), null, false));
     private readonly object _gate = new();
-    private UpdateInfo? _pending;
+    private UpdateInfo? _available;
     private bool _busy;
 
-    /// <summary>Raised when a check finds a newer version. Args: (currentVersion, newVersion).</summary>
+    /// <summary>Raised (on the caller's thread — the UI) when a check finds a newer
+    /// version. Args: (currentVersion, newVersion).</summary>
     public event Action<string, string>? UpdateAvailable;
-
-    /// <summary>Raised after a new version has been downloaded. Args: (currentVersion, newVersion).</summary>
-    public event Action<string, string>? UpdateReady;
 
     /// <summary>The running app's version (from the &lt;Version&gt; tag in the csproj).</summary>
     public string CurrentVersion =>
         Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "0.0.0";
 
-    /// <summary>True once an update has been downloaded and is waiting for a restart.</summary>
-    public bool HasPendingUpdate
+    /// <summary>The newer version the last check found, or null if none / not checked.</summary>
+    public string? AvailableVersion
     {
-        get { lock (_gate) return _pending != null; }
+        get { lock (_gate) return _available?.TargetFullRelease.Version.ToString(); }
     }
+
+    /// <summary>False for a dev build run from the project folder — updates only work
+    /// in a copy installed with Setup.exe.</summary>
+    public bool CanUpdate => _manager.IsInstalled;
 
     private UpdateService()
     {
@@ -59,15 +62,19 @@ public sealed class UpdateService
     }
 
     /// <summary>
-    /// Checks GitHub for a newer release without downloading anything. Raises
-    /// <see cref="UpdateAvailable"/> when one exists. Never throws.
+    /// Checks GitHub for a newer release without downloading anything. Remembers what
+    /// it found (<see cref="AvailableVersion"/>) and raises <see cref="UpdateAvailable"/>.
+    /// Never throws — returns a user-facing status line.
     /// </summary>
-    public async Task<bool> CheckOnlyAsync()
+    public async Task<string> CheckAsync()
     {
+        if (!CanUpdate)
+            return "Updates only work in the installed copy of the launcher (this one was started from the project folder).";
+
         lock (_gate)
         {
             if (_busy)
-                return false;
+                return "Already busy with an update — hang on.";
             _busy = true;
         }
 
@@ -77,62 +84,17 @@ public sealed class UpdateService
             if (newVersion == null)
             {
                 Log($"Check: no update available (current {CurrentVersion}).");
-                return false;
-            }
-
-            var newVersionString = newVersion.TargetFullRelease.Version.ToString();
-            Log($"Check: update {newVersionString} available (current {CurrentVersion}) — not downloading; install it from Settings.");
-            UpdateAvailable?.Invoke(CurrentVersion, newVersionString);
-            return true;
-        }
-        catch (Exception ex)
-        {
-            Log($"Update check failed: {ex}");
-            return false;
-        }
-        finally
-        {
-            lock (_gate)
-                _busy = false;
-        }
-    }
-
-    /// <summary>
-    /// Checks GitHub for a newer release and, if one exists, downloads it and
-    /// raises <see cref="UpdateReady"/>. Never throws — always returns a
-    /// user-facing message.
-    /// </summary>
-    public async Task<string> CheckAndDownloadAsync()
-    {
-        lock (_gate)
-        {
-            if (_busy)
-                return "An update check is already running.";
-            _busy = true;
-        }
-
-        try
-        {
-            var newVersion = await _manager.CheckForUpdatesAsync();
-            if (newVersion == null)
-            {
-                Log($"Manual check: no update available (current {CurrentVersion}).");
+                lock (_gate)
+                    _available = null;
                 return $"You're on the latest version ({CurrentVersion}).";
             }
 
             var newVersionString = newVersion.TargetFullRelease.Version.ToString();
             lock (_gate)
-            {
-                if (_pending != null)
-                    return $"Version {newVersionString} is already downloaded — restart from Settings to install it.";
-                _pending = newVersion;
-            }
-
-            Log($"Manual check: downloading {newVersionString}…");
-            await _manager.DownloadUpdatesAsync(newVersion, null, CancellationToken.None);
-            Log($"Manual check: {newVersionString} downloaded, ready to install.");
-            UpdateReady?.Invoke(CurrentVersion, newVersionString);
-            return $"Version {newVersionString} is available (you're on {CurrentVersion}) — downloaded, ready to install.";
+                _available = newVersion;
+            Log($"Check: update {newVersionString} available (current {CurrentVersion}) — waiting for the user to install it.");
+            UpdateAvailable?.Invoke(CurrentVersion, newVersionString);
+            return $"Version {newVersionString} is available — you're on {CurrentVersion}.";
         }
         catch (Exception ex)
         {
@@ -147,26 +109,41 @@ public sealed class UpdateService
     }
 
     /// <summary>
-    /// Applies the downloaded update and restarts. The app exits from here;
-    /// Velopack installs the new version and relaunches it.
+    /// Downloads the version the last check found (reporting 0–100 progress), then
+    /// installs it and restarts — the app exits from here on success. Never throws;
+    /// returns an error message if anything fails (the app keeps running).
     /// </summary>
-    public bool ApplyPendingUpdate()
+    public async Task<string?> DownloadAndInstallAsync(Action<int>? progress)
     {
+        UpdateInfo? update;
         lock (_gate)
         {
-            if (_pending == null)
-                return false;
+            if (_busy)
+                return "Already busy with an update — hang on.";
+            update = _available;
+            if (update is null)
+                return "No update to install — click “Check for updates” first.";
+            _busy = true;
         }
 
+        var version = update.TargetFullRelease.Version.ToString();
         try
         {
-            _manager.ApplyUpdatesAndRestart(_pending);
-            return true;
+            Log($"Downloading {version}…");
+            await _manager.DownloadUpdatesAsync(update, progress, CancellationToken.None);
+            Log($"{version} downloaded — installing and restarting.");
+            _manager.ApplyUpdatesAndRestart(update);
+            return null; // not reached on success: the process exits
         }
         catch (Exception ex)
         {
-            Log($"Applying the update failed: {ex}");
-            return false;
+            Log($"Download/install of {version} failed: {ex}");
+            return "The update couldn't be downloaded or installed — try again later. (Details are in update.log in your AppData FitGirlLauncher folder.)";
+        }
+        finally
+        {
+            lock (_gate)
+                _busy = false;
         }
     }
 

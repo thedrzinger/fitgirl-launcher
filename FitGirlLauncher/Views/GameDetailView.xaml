@@ -11,7 +11,7 @@
         <conv:NotNullToVisibilityConverter x:Key="NotNullToVis"/>
     </UserControl.Resources>
 
-    <ScrollViewer VerticalScrollBarVisibility="Auto">
+    <ScrollViewer Style="{StaticResource PageScrollViewer}" VerticalScrollBarVisibility="Auto">
         <Grid>
             <!-- ═══════ Hero backdrop: first screenshot, blurred, fading into the page ═══════ -->
             <Grid Height="560" VerticalAlignment="Top" ClipToBounds="True" IsHitTestVisible="False">

@@ -52,14 +52,16 @@ public class MainViewModel : ObservableObject
         FixSteamMatchCommand = new RelayCommand(p => FixSteamMatch((GameEntry)p!));
         SurpriseCommand = new RelayCommand(_ => OpenRandomGame());
 
-        // Startup update check: notify-only, never downloads. If a newer version
-        // exists, the dot in the nav bar lights up and the user installs it from
-        // Settings (see UpdateService for the full flow).
+        // Startup update check: check-only, never downloads. If a newer version
+        // exists, "Update to x.y.z" appears in the sidebar; it opens Settings, where
+        // "Download and install" is already showing (see UpdateService).
         var updates = UpdateService.Instance;
-        updates.UpdateAvailable += (_, _) => HasUpdateAvailable = true;
-        updates.UpdateReady += (_, _) => HasUpdateAvailable = true;
-        HasUpdateAvailable = updates.HasPendingUpdate; // a download from a previous session is still waiting
-        _ = updates.CheckOnlyAsync();
+        updates.UpdateAvailable += (_, newVersion) =>
+        {
+            AvailableUpdateVersion = newVersion;
+            HasUpdateAvailable = true;
+        };
+        _ = StartupUpdateCheckAsync();
         _ = RefreshAsync();
     }
 
@@ -93,6 +95,11 @@ public class MainViewModel : ObservableObject
     /// Returns true when it did something.</summary>
     public bool GoBack()
     {
+        if (ScreenshotViewer is not null)
+        {
+            ScreenshotViewer = null;
+            return true;
+        }
         if (SelectedGameDetail is not null)
         {
             SelectedGameDetail = null;
@@ -105,6 +112,44 @@ public class MainViewModel : ObservableObject
         }
         return false;
     }
+
+    /// <summary>Startup check; its result line ("You're on the latest version…") shows
+    /// on the Settings page so it never sits at "Not checked yet".</summary>
+    private async Task StartupUpdateCheckAsync()
+    {
+        var status = await UpdateService.Instance.CheckAsync();
+        if (!Settings.Busy)
+            Settings.UpdateStatus = status;
+    }
+
+    private ScreenshotViewerViewModel? _screenshotViewer;
+    /// <summary>The open screenshot popup (null = closed). Shown as an overlay with
+    /// the rest of the window blurred behind it.</summary>
+    public ScreenshotViewerViewModel? ScreenshotViewer
+    {
+        get => _screenshotViewer;
+        set
+        {
+            if (SetProperty(ref _screenshotViewer, value))
+                OnPropertyChanged(nameof(IsViewerOpen));
+        }
+    }
+
+    public bool IsViewerOpen => _screenshotViewer is not null;
+
+    private string _availableUpdateVersion = "";
+    /// <summary>Version the startup check found, for the sidebar button text.</summary>
+    public string AvailableUpdateVersion
+    {
+        get => _availableUpdateVersion;
+        private set
+        {
+            if (SetProperty(ref _availableUpdateVersion, value))
+                OnPropertyChanged(nameof(UpdateButtonText));
+        }
+    }
+
+    public string UpdateButtonText => $"Update to {_availableUpdateVersion}";
 
     private bool _hasUpdateAvailable;
     /// <summary>True when the startup check found a newer version (not yet downloaded)
@@ -147,6 +192,7 @@ public class MainViewModel : ObservableObject
         {
             if (SetProperty(ref _selectedGameDetail, value))
             {
+                ScreenshotViewer = null; // the popup belongs to the page being left
                 OnPropertyChanged(nameof(IsDetailVisible));
                 OnPropertyChanged(nameof(IsLibraryVisible));
             }
@@ -160,7 +206,9 @@ public class MainViewModel : ObservableObject
     {
         IsSettingsOpen = false;
         SelectedGameDetail = new GameDetailViewModel(
-            game, _steamDetails, _steamService, LaunchGame, () => SelectedGameDetail = null, OnVersionChosen);
+            game, _steamDetails, _steamService, LaunchGame, () => SelectedGameDetail = null, OnVersionChosen,
+            (items, index, title) => ScreenshotViewer = new ScreenshotViewerViewModel(
+                items, index, title, () => ScreenshotViewer = null));
     }
 
     private LibraryStatus _status = LibraryStatus.NotSet;
