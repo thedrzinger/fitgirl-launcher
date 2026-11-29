@@ -4,6 +4,7 @@
         xmlns:views="clr-namespace:FitGirlLauncher.Views"
         xmlns:conv="clr-namespace:FitGirlLauncher.Converters"
         Title="FitGirl Launcher" Height="780" Width="1280"
+        Icon="/Assets/app.ico"
         MinHeight="600" MinWidth="940"
         WindowStartupLocation="CenterScreen"
         Background="{StaticResource BgBrush}"

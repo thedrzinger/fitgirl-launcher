@@ -8,11 +8,18 @@
     <UseWPF>true</UseWPF>
     <!-- Velopack uses this as the running app version (shown in Settings,
          compared against the GitHub releases). Bump it for each release. -->
-    <Version>2.0.2</Version>
+    <Version>2.0.3</Version>
     <!-- We define our own Main() in App.xaml.cs so VelopackApp.Build().Run()
          can execute before WPF starts. -->
     <StartupObject>FitGirlLauncher.App</StartupObject>
+    <!-- Exe icon (Explorer, desktop/Start shortcuts). Regenerate with tools\make-icon.ps1. -->
+    <ApplicationIcon>Assets\app.ico</ApplicationIcon>
   </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Same icon for the windows themselves (taskbar, Alt+Tab). -->
+    <Resource Include="Assets\app.ico" />
+  </ItemGroup>
 
   <ItemGroup>
     <PackageReference Include="Velopack" Version="1.2.158" />

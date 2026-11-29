@@ -28,6 +28,15 @@ public static class WindowTheme
             window.Foreground = text;
         window.FontFamily = new FontFamily("Segoe UI");
         window.FontSize = 13;
+        try
+        {
+            window.Icon = new System.Windows.Media.Imaging.BitmapImage(
+                new Uri("pack://application:,,,/Assets/app.ico", UriKind.Absolute));
+        }
+        catch
+        {
+            // Icon is cosmetic — never let it stop a window from opening.
+        }
 
         window.SourceInitialized += (_, _) => UseDarkTitleBar(window);
     }
