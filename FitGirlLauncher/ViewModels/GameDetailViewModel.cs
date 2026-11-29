@@ -143,13 +143,7 @@ public class GameDetailViewModel : ObservableObject
             _steamStore.Save(_game.FolderName, SteamDetailStore.ToRecord(_game));
         });
         OpenScreenshotCommand = new RelayCommand(p => OpenScreenshot(p as ScreenshotItem));
-        FixSteamMatchCommand = new RelayCommand(_ =>
-        {
-            new SteamMatchWindow(_game, _steamStore)
-            {
-                Owner = Application.Current.MainWindow
-            }.ShowDialog();
-        });
+        FixSteamMatchCommand = new RelayCommand(_ => _ = PickSteamMatchAsync());
 
         _game.PropertyChanged += (_, e) =>
         {
@@ -188,11 +182,11 @@ public class GameDetailViewModel : ObservableObject
                 // open. The fetch path manages the strip/banners itself, so skip
                 // it mid-fetch.
                 case nameof(GameEntry.ScreenshotUrls):
-                    if (!_fetchInFlight)
+                    if (!_fetchInFlight && !_pickerOpen)
                         _ = ReloadScreenshotsAsync();
                     break;
                 case nameof(GameEntry.SteamLookupStatus):
-                    if (!_fetchInFlight)
+                    if (!_fetchInFlight && !_pickerOpen)
                     {
                         ShowNotFound = _game.SteamLookupStatus == SteamLookupStatus.NotOnSteam;
                         ShowFailed = _game.SteamLookupStatus == SteamLookupStatus.Failed;
@@ -228,6 +222,41 @@ public class GameDetailViewModel : ObservableObject
     }
 
     public RelayCommand ConfirmMatchCommand { get; }
+
+    private bool _pickerOpen;
+
+    /// <summary>
+    /// "Wrong game?" / "Pick the right game…": opens the picker, then refreshes the
+    /// whole page in one go once it closes with a new pick — screenshots, backdrop,
+    /// banners, space check. (Reacting to each field while the picker applied them
+    /// one by one left the previous game's pictures on screen until Refresh.)
+    /// </summary>
+    private async Task PickSteamMatchAsync()
+    {
+        var fetchedBefore = _game.LastFetchedUtc;
+        _pickerOpen = true;
+        try
+        {
+            new SteamMatchWindow(_game, _steamStore)
+            {
+                Owner = Application.Current.MainWindow
+            }.ShowDialog();
+        }
+        finally
+        {
+            _pickerOpen = false;
+        }
+
+        if (_game.LastFetchedUtc == fetchedBefore)
+            return; // closed without picking anything
+
+        ShowNotFound = _game.SteamLookupStatus == SteamLookupStatus.NotOnSteam;
+        ShowFailed = false;
+        UpdateSpace();
+        OnPropertyChanged(nameof(ShowDoubtful));
+        OnPropertyChanged(nameof(DoubtfulText));
+        await ReloadScreenshotsAsync();
+    }
 
     // ── Doubtful Steam match ──
 

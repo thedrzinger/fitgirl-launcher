@@ -74,8 +74,11 @@ public class SteamDetailStore
         game.SteamAppId = result.AppId;
         game.StoreName = result.StoreName;
         game.Description = result.Description;
-        game.ScreenshotUrls = new List<string>(result.ScreenshotUrls);
+        // Thumbs before full URLs: an open game page rebuilds its screenshot strip as soon
+        // as ScreenshotUrls changes, and it pairs them with ScreenshotThumbUrls — set in
+        // the other order, the strip showed the previous game's thumbnails.
         game.ScreenshotThumbUrls = new List<string>(result.ScreenshotThumbUrls);
+        game.ScreenshotUrls = new List<string>(result.ScreenshotUrls);
         // A completed lookup always records extras (empty list, not null) so the
         // "old cache entry — fetch again" check doesn't loop on games with no genres.
         game.Genres = result.Extras?.Genres.ToList() ?? new List<string>();
@@ -116,8 +119,8 @@ public class SteamDetailStore
         game.SteamAppId = record.SteamAppId;
         game.StoreName = record.StoreName;
         game.Description = record.Description;
-        game.ScreenshotUrls = new List<string>(record.ScreenshotUrls);
         game.ScreenshotThumbUrls = new List<string>(record.ScreenshotThumbUrls);
+        game.ScreenshotUrls = new List<string>(record.ScreenshotUrls);
         game.Genres = record.Genres is null ? null : new List<string>(record.Genres);
         game.ReleaseDate = record.ReleaseDate;
         game.AgeRating = record.AgeRating;
