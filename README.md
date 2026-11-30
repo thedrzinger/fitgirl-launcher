@@ -34,10 +34,10 @@ Everything is stored locally in `%AppData%\FitGirlLauncher`:
 
 ## Building from source
 
-Requires the [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0) on Windows. The code lives on the `source` branch.
+Requires the [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0) on Windows.
 
 ```powershell
-git clone -b source https://github.com/thedrzinger/fitgirl-launcher.git
+git clone https://github.com/thedrzinger/fitgirl-launcher.git
 cd fitgirl-launcher
 dotnet build
 dotnet test
